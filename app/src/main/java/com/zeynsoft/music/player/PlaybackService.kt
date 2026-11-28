@@ -65,10 +65,21 @@ class PlaybackService : MediaSessionService() {
         // ExoPlayer only creates an audio session lazily; create it up front so the effect can attach now.
         val sessionId = androidx.media3.common.util.Util.generateAudioSessionIdV21(this)
         player.audioSessionId = sessionId
-        SoundTuning.attach(sessionId)
+        SoundTuning.attach(this, sessionId)
+        // Per-track loudness normalization: apply when a track starts, or as soon as its stream is resolved.
+        val loudnessOf = { id: String -> StreamResolver.loudness[id] ?: com.zeynsoft.music.data.YouTubeSource.cachedLoudness(id) }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(item: androidx.media3.common.MediaItem?, reason: Int) {
+                item?.mediaId?.let { SoundTuning.setTrackLoudness(loudnessOf(it)) }
+            }
+        })
+        StreamResolver.onResolved = { id ->
+            android.os.Handler(mainLooper).post { if (player.currentMediaItem?.mediaId == id) SoundTuning.setTrackLoudness(loudnessOf(id)) }
+        }
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
-                SoundTuning.attach(audioSessionId)
+                SoundTuning.attach(this@PlaybackService, audioSessionId)
+                player.currentMediaItem?.mediaId?.let { SoundTuning.setTrackLoudness(loudnessOf(it)) }
             }
         })
         // When playback starts with media volume muted/very low, show Android's own volume prompt (at most once per 30 s).

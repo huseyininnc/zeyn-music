@@ -20,6 +20,10 @@ object StreamResolver : ResolvingDataSource.Resolver {
 
     private data class Entry(val url: String, val at: Long)
     private val urls = ConcurrentHashMap<String, Entry>()
+    /** Track loudness above the -14 LUFS target (dB) from recent resolutions, and a hook for the player. */
+    val loudness = ConcurrentHashMap<String, Double>()
+    @Volatile var onResolved: (String) -> Unit = {}
+
     /** Related tracks from recent resolutions (for autoplay). */
     val related = ConcurrentHashMap<String, List<Song>>()
 
@@ -45,6 +49,8 @@ object StreamResolver : ResolvingDataSource.Resolver {
         val r = YouTubeSource.resolve(id, force = forced.remove(id))
         urls[id] = Entry(r.url, now)
         related[id] = r.related
+        r.loudnessDb?.let { loudness[id] = it }
+        onResolved(id)
         return r.url
     }
 

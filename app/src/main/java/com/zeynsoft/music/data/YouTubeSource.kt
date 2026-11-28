@@ -48,7 +48,8 @@ object YouTubeSource {
         }
     }.getOrDefault(emptyList())
 
-    data class Resolved(val url: String, val mime: String?, val bitrate: Int, val related: List<Song>, val song: Song)
+    /** loudnessDb: how many dB the track is above YouTube's -14 LUFS target (null if unknown). */
+    data class Resolved(val url: String, val mime: String?, val bitrate: Int, val related: List<Song>, val song: Song, val loudnessDb: Double? = null)
 
     /** Best playable audio stream (m4a first, then opus) + related tracks. */
     /** Cached: the stream URL is kept on disk until 20 min before its own "expire" time (plays instantly after a restart). */
@@ -61,16 +62,23 @@ object YouTubeSource {
         return resolveNet(id).also { Cache.put(key, it, ::encResolved) }
     }
 
+    /** Loudness from the on-disk resolve cache (also works for downloaded songs played offline). */
+    fun cachedLoudness(id: String): Double? = Cache.peek("res:$id", ::decResolved)?.loudnessDb
+
     private fun encResolved(r: Resolved) = org.json.JSONObject().put("url", r.url).put("mime", r.mime ?: "").put("br", r.bitrate)
+        .put("ld", r.loudnessDb ?: Double.NaN)
         .put("song", Cache.songJson(r.song)).put("rel", Cache.encSongs(r.related)).toString()
 
     private fun decResolved(s: String): Resolved = org.json.JSONObject(s).let {
-        Resolved(it.getString("url"), it.optString("mime").ifEmpty { null }, it.optInt("br"), Cache.decSongs(it.getString("rel")), Cache.songOf(it.getJSONObject("song")))
+        Resolved(it.getString("url"), it.optString("mime").ifEmpty { null }, it.optInt("br"), Cache.decSongs(it.getString("rel")),
+            Cache.songOf(it.getJSONObject("song")), it.optDouble("ld").takeIf { d -> !d.isNaN() })
     }
 
     private fun resolveNet(id: String): Resolved {
         init()
-        val info = StreamInfo.getInfo(yt, "https://www.youtube.com/watch?v=$id")
+        val extractor = yt.getStreamExtractor("https://www.youtube.com/watch?v=$id")
+        extractor.fetchPage()
+        val info = StreamInfo.getInfo(extractor)
         val audio = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
             .sortedWith(compareByDescending<AudioStream> { if (it.format?.mimeType?.contains("mp4") == true) 1 else 0 }
@@ -78,8 +86,23 @@ object YouTubeSource {
             .firstOrNull() ?: error("no audio stream: $id")
         val song = Song(id, info.name, info.uploaderName.cleanArtist(), info.duration, bestThumb(info.thumbnails))
         val related = info.relatedItems.mapNotNull { (it as? StreamInfoItem)?.toSong() }
-        return Resolved(audio.content, audio.format?.mimeType, audio.averageBitrate, related, song)
+        return Resolved(audio.content, audio.format?.mimeType, audio.averageBitrate, related, song, loudnessOf(extractor))
     }
+
+    /**
+     * Track loudness relative to YouTube's normalization target, read from the player response
+     * (playerConfig.audioConfig: trackAbsoluteLoudnessLkfs and loudnessTargetLkfs, both LUFS).
+     * NewPipeExtractor keeps the response in a private field, so this is best effort and returns null on any change.
+     */
+    private fun loudnessOf(extractor: Any): Double? = runCatching {
+        val f = extractor.javaClass.getDeclaredField("playerResponse").apply { isAccessible = true }
+        val audioConfig = ((f.get(extractor) as? Map<*, *>)?.get("playerConfig") as? Map<*, *>)?.get("audioConfig") as? Map<*, *>
+            ?: run { android.util.Log.w("ZeynSound", "no audioConfig; keys=${(f.get(extractor) as? Map<*, *>)?.keys} type=${f.get(extractor)?.javaClass}"); return null }
+        val absolute = (audioConfig["trackAbsoluteLoudnessLkfs"] ?: audioConfig["perceptualLoudnessDb"]) as? Number ?: return null
+        val target = (audioConfig["loudnessTargetLkfs"] as? Number)?.toDouble() ?: -14.0
+        absolute.toDouble() - target
+    }.onFailure { android.util.Log.w("ZeynSound", "loudness unavailable: $it") }.getOrNull()
+        .also { android.util.Log.i("ZeynSound", "track loudness: $it dB") }
 
     /** Tracks of a YouTube / YT Music playlist (for home page lists). */
     fun playlist(url: String): Pair<String, List<Song>> {
