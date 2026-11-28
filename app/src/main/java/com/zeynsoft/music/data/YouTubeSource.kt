@@ -85,7 +85,7 @@ object YouTubeSource {
                 .thenByDescending { it.averageBitrate })
             .firstOrNull() ?: error("no audio stream: $id")
         val song = Song(id, info.name, info.uploaderName.cleanArtist(), info.duration, bestThumb(info.thumbnails))
-        val related = info.relatedItems.mapNotNull { (it as? StreamInfoItem)?.toSong() }
+        val related = info.relatedItems.mapNotNull { (it as? StreamInfoItem)?.toSong()?.tidy() }
         return Resolved(audio.content, audio.format?.mimeType, audio.averageBitrate, related, song, loudnessOf(extractor))
     }
 

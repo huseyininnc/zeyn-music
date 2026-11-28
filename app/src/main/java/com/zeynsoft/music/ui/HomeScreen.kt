@@ -83,15 +83,15 @@ fun HomeScreen(open: (Screen) -> Unit) {
     val charts by produceState(androidx.compose.runtime.remember { Discover.peekAll(Discover.charts) }) { value = loadAll(Discover.charts) }
     val genres by produceState(androidx.compose.runtime.remember { Discover.peekAll(Discover.genres) }) { value = loadAll(Discover.genres) }
     // For you: songs similar to your most played (regional filter applied).
-    val forYou by produceState(androidx.compose.runtime.remember { com.zeynsoft.music.data.Cache.peek("foryou2", com.zeynsoft.music.data.Cache.decSongs) ?: emptyList() }, recent.isNotEmpty()) {
+    val forYou by produceState(androidx.compose.runtime.remember { com.zeynsoft.music.data.Cache.peek("foryou3", com.zeynsoft.music.data.Cache.decSongs) ?: emptyList() }, recent.isNotEmpty()) {
         if (recent.isEmpty()) return@produceState
-        val fresh = com.zeynsoft.music.data.Cache.peek("foryou2-at") { it.toLong() }?.let { System.currentTimeMillis() - it < 3 * com.zeynsoft.music.data.Cache.HOUR } ?: false
+        val fresh = com.zeynsoft.music.data.Cache.peek("foryou3-at") { it.toLong() }?.let { System.currentTimeMillis() - it < 3 * com.zeynsoft.music.data.Cache.HOUR } ?: false
         if (fresh && value.isNotEmpty()) return@produceState
         value = withContext(Dispatchers.IO) {
             val seeds = Library.topPlayed(8).filterNot(Discover::isTurkish).take(3)
-            seeds.flatMap { s -> runCatching { YouTubeSource.resolve(s.id).related }.getOrDefault(emptyList()).take(8) }
+            seeds.flatMap { s -> runCatching { YouTubeSource.resolve(s.id).related }.getOrDefault(emptyList()).take(8).map { with(YouTubeSource) { it.tidy() } } }
                 .let(Discover::forHome).distinctBy { it.id }.filter { r -> seeds.none { it.id == r.id } }.shuffled().take(16)
-                .also { if (it.isNotEmpty()) { com.zeynsoft.music.data.Cache.put("foryou2", it, com.zeynsoft.music.data.Cache.encSongs); com.zeynsoft.music.data.Cache.put("foryou2-at", System.currentTimeMillis().toString()) { s -> s } } }
+                .also { if (it.isNotEmpty()) { com.zeynsoft.music.data.Cache.put("foryou3", it, com.zeynsoft.music.data.Cache.encSongs); com.zeynsoft.music.data.Cache.put("foryou3-at", System.currentTimeMillis().toString()) { s -> s } } }
                 .ifEmpty { value }
         }
     }
@@ -181,8 +181,9 @@ private fun Shelf(items: List<Collection>, open: (Screen) -> Unit) {
 fun Card(image: String?, title: String, subtitle: String, onClick: () -> Unit) {
     Column(Modifier.width(150.dp).clickable(onClick = onClick)) {
         Artwork(image, 150.dp)
-        Text(title, color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp))
+        // Always two lines tall so cards in a row line up and the row never changes height while scrolling.
+        Text(title, color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, minLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(subtitle, color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
