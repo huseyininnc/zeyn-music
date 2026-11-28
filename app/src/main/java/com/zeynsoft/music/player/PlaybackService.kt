@@ -61,6 +61,16 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(item: androidx.media3.common.MediaItem?, reason: Int) { retried = null }
         })
         AutoQueue.attach(player)
+        // Built-in sound tuning (gentle bass and air, limiter): follows the player's audio session.
+        // ExoPlayer only creates an audio session lazily; create it up front so the effect can attach now.
+        val sessionId = androidx.media3.common.util.Util.generateAudioSessionIdV21(this)
+        player.audioSessionId = sessionId
+        SoundTuning.attach(sessionId)
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
+                SoundTuning.attach(audioSessionId)
+            }
+        })
         // When playback starts with media volume muted/very low, show Android's own volume prompt (at most once per 30 s).
         var lastVolumeWarn = 0L
         player.addListener(object : Player.Listener {
@@ -124,6 +134,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         session?.player?.let { QueueStore.save(this, it) }
+        SoundTuning.release()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

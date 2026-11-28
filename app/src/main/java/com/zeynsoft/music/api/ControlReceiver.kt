@@ -93,6 +93,26 @@ object ControlApi {
                 val song = p.state.value.song ?: return err("nothing is playing")
                 if (song.id !in Library.downloadedIds.value) Library.toggleDownload(song)
             }
+            "playlist_build" -> {
+                val name = i.getStringExtra("name")?.trim().orEmpty()
+                val queries = i.getStringExtra("queries").orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                require(name.isNotEmpty() && queries.isNotEmpty()) { "name and queries are required" }
+                val found = ArrayList<com.zeynsoft.music.data.Song>()
+                val missing = JSONArray()
+                for (qq in queries) {
+                    val s = runCatching { withContext(Dispatchers.IO) { YouTubeSource.searchSongs(qq) }.firstOrNull() }.getOrNull()
+                    if (s != null) found += s else missing.put(qq)
+                }
+                val id = withContext(Dispatchers.IO) { Library.buildPlaylist(name, found, i.getBooleanExtra("download", true)) }
+                return JSONObject().put("ok", true).put("playlist_id", id).put("name", name)
+                    .put("added", JSONArray(found.map(::songJson))).put("missing", missing)
+            }
+            "playlist_play" -> {
+                val name = i.getStringExtra("name")?.trim().orEmpty()
+                val songs = withContext(Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(5_000) { Library.playlistByName(name) } }.orEmpty()
+                if (songs.isEmpty()) return err("playlist not found or empty: $name")
+                p.play(songs)
+            }
             "downloads" -> return JSONObject().put("ok", true).put("downloaded", JSONArray(Library.downloadedIds.value.toList()))
             "speed" -> p.setSpeed(i.getFloatExtra("rate", 1f))
             "queue" -> return state().put("queue", JSONArray(p.state.value.queue.map(::songJson)))

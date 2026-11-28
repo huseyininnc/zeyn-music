@@ -78,6 +78,27 @@ def music_control(action: str) -> dict:
 
 
 @mcp.tool()
+def music_playlist_build(name: str, songs: list[str], download: bool = True) -> dict:
+    """Create (or extend) the playlist `name` with the best match for each entry in `songs`
+    ("artist song" strings) and, if download=true, download them for offline play.
+    One app call per song, so long lists stay under Android's broadcast time limit."""
+    added, missing = [], []
+    for q in songs:
+        r = _safe(zm.broadcast, "playlist_build", name=name, queries=q, download=download)
+        if r.get("ok") and r.get("added"):
+            added += [f"{x.get('artist', '')} - {x.get('title', '')}" for x in r["added"]]
+        else:
+            missing.append(q)
+    return {"ok": not missing or bool(added), "name": name, "added": added, "missing": missing}
+
+
+@mcp.tool()
+def music_playlist_play(name: str) -> dict:
+    """Play the saved playlist `name` from the start (works offline for downloaded songs)."""
+    return _safe(zm.start, "playlist_play", name=name)
+
+
+@mcp.tool()
 def music_now_playing() -> dict:
     """Current song, playing/paused, position and duration (ms), queue size, liked."""
     return _safe(zm.broadcast, "state")

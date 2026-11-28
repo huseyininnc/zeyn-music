@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -63,6 +64,21 @@ object Library {
         dao.addToPlaylist(PlaylistSongEntity(id, song.id, dao.nextPos(id)))
     }
     fun removeFromPlaylist(id: Long, song: Song) = scope.launch { dao.removeFromPlaylist(id, song.id) }
+
+    /**
+     * Ada gore listeyi bulur (yoksa olusturur), sarkilari ekler; download=true ise cevrimdisi icin indirir.
+     * Ornek: buildPlaylist("GYM", listOf(song1, song2), true) -> liste id'si
+     */
+    suspend fun buildPlaylist(name: String, songs: List<Song>, download: Boolean): Long {
+        val id = dao.playlistIdByName(name) ?: dao.createPlaylist(PlaylistEntity(name = name, createdAt = System.currentTimeMillis()))
+        songs.forEach { addToPlaylistNow(id, it) }
+        if (download) songs.filter { it.id !in downloadedIds.value }.forEach { Downloads.enqueue(appCtx, it) }
+        return id
+    }
+
+    /** Ada gore listenin sarkilari (yoksa bos). */
+    suspend fun playlistByName(name: String): List<Song> =
+        dao.playlistIdByName(name)?.let { id -> dao.playlistSongs(id).first().map { it.toSong() } } ?: emptyList()
 
     private lateinit var appCtx: Context
     fun toggleDownload(song: Song) = scope.launch {

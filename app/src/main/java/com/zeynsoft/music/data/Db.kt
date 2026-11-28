@@ -58,6 +58,7 @@ interface MusicDao {
         FROM playlists p LEFT JOIN playlist_songs ps ON ps.playlistId = p.id GROUP BY p.id ORDER BY p.createdAt DESC""")
     fun playlists(): Flow<List<PlaylistWithCount>>
     @Insert suspend fun createPlaylist(p: PlaylistEntity): Long
+    @Query("SELECT id FROM playlists WHERE name = :name COLLATE NOCASE LIMIT 1") suspend fun playlistIdByName(name: String): Long?
     @Query("DELETE FROM playlists WHERE id = :id") suspend fun deletePlaylist(id: Long)
     @Query("DELETE FROM playlist_songs WHERE playlistId = :id") suspend fun clearPlaylist(id: Long)
     @Query("SELECT s.* FROM songs s JOIN playlist_songs ps ON ps.songId = s.id WHERE ps.playlistId = :id ORDER BY ps.pos") fun playlistSongs(id: Long): Flow<List<SongEntity>>
