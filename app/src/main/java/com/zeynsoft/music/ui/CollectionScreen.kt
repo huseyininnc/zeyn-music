@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +41,7 @@ import com.zeynsoft.music.data.Discover
 import com.zeynsoft.music.data.Library
 import com.zeynsoft.music.data.Song
 import com.zeynsoft.music.data.YouTubeSource
+import com.zeynsoft.music.player.ListPlayback
 import com.zeynsoft.music.player.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -74,6 +76,20 @@ fun CollectionScreen(screen: Screen, onBack: () -> Unit) {
     val songs = local ?: remote?.second
     val cover = (screen as? Screen.RemotePlaylist)?.cover ?: songs?.firstOrNull()?.thumbnail
     val tint = rememberArtColor(cover, Color(0xFF404040))
+    // The big button follows the player live: pause while this list's queue is playing, resume when paused,
+    // otherwise start this list from the top.
+    val player by PlayerConnection.state.collectAsState()
+    val fromList = androidx.compose.runtime.remember(player.queue, songs) {
+        songs != null && ListPlayback.isFromList(player.queue.map { it.id }, songs.map { it.id })
+    }
+    val showPause = ListPlayback.showPause(fromList, player.playWhenReady, player.ended)
+    val onBigButton = {
+        when (ListPlayback.action(fromList, player.playWhenReady, player.ended)) {
+            ListPlayback.Action.PAUSE -> { PlayerConnection.pause(); Unit }
+            ListPlayback.Action.RESUME -> PlayerConnection.resume()
+            ListPlayback.Action.PLAY_LIST -> { songs?.takeIf { it.isNotEmpty() }?.let { PlayerConnection.play(it) }; Unit }
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -90,9 +106,10 @@ fun CollectionScreen(screen: Screen, onBack: () -> Unit) {
                         Icon(Icons.Filled.Shuffle, stringResource(R.string.shuffle_play), tint = Palette.TextDim)
                     }
                     Spacer(Modifier.size(8.dp))
-                    Box(Modifier.size(56.dp).clip(CircleShape).background(Palette.Accent).clickable { songs?.takeIf { it.isNotEmpty() }?.let { PlayerConnection.play(it) } },
+                    Box(Modifier.size(56.dp).clip(CircleShape).background(Palette.Accent).clickable(onClick = onBigButton),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.PlayArrow, stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(32.dp))
+                        Icon(if (showPause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            stringResource(if (showPause) R.string.pause else R.string.play), tint = Color.Black, modifier = Modifier.size(32.dp))
                     }
                 }
             }
