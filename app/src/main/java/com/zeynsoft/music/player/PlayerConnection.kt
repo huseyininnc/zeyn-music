@@ -27,6 +27,9 @@ object PlayerConnection {
     data class State(
         val song: Song? = null,
         val playing: Boolean = false,
+        /** User intent: true while playing or buffering to play (isPlaying drops briefly while buffering). */
+        val playWhenReady: Boolean = false,
+        val ended: Boolean = false,
         val buffering: Boolean = false,
         val positionMs: Long = 0,
         val durationMs: Long = 0,
@@ -79,6 +82,8 @@ object PlayerConnection {
         _state.value = State(
             song = p.currentMediaItem?.toSong(),
             playing = p.isPlaying,
+            playWhenReady = p.playWhenReady,
+            ended = p.playbackState == Player.STATE_ENDED,
             buffering = p.playbackState == Player.STATE_BUFFERING,
             positionMs = 0,
             durationMs = p.duration.takeIf { it > 0 } ?: ((p.currentMediaItem?.toSong()?.durationSec ?: 0) * 1000),
@@ -108,6 +113,7 @@ object PlayerConnection {
     fun cycleRepeat() { controller?.let { it.repeatMode = (it.repeatMode + 1) % 3 } }
     fun setSpeed(speed: Float) { controller?.setPlaybackSpeed(speed) }
     fun pause() = controller?.pause()
+    fun resume() { controller?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } }
 
     // ---- sleep timer ----
     private var sleepJob: kotlinx.coroutines.Job? = null
