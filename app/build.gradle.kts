@@ -14,8 +14,8 @@ android {
         applicationId = "com.zeynsoft.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "1.0.1"
     }
     // Release signing: the key is NOT in the repo. Uses ZM_SIGNING (path to a properties file) or ~/.android-keys/zeyn-music.properties.
     // Otherwise (e.g. CI or contributors) it is signed with the debug key.
